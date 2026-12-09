@@ -1,7 +1,7 @@
 (defsystem "asn1-protocol"
   :version "0.1.0"
   :description "ASN.1 DER/BER decode + encode for cl-stack: value model, schema DSL, OID registry, strict limits"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("encoding-protocol")
   :serial t
