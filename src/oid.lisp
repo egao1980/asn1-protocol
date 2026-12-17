@@ -7,14 +7,19 @@
 (defvar *name->oid* (make-hash-table :test 'eq))
 
 (defun oid-string-p (x)
-  "True when X is a well-formed dotted OID: two or more arcs, first arc 0-2,
-second arc below 40 under arcs 0 and 1."
+  "True when X is a well-formed dotted OID: two or more arcs of ASCII digits
+with no leading zero, first arc 0-2, second arc below 40 under arcs 0 and 1."
   (and (stringp x)
        (plusp (length x))
-       (every (lambda (c) (or (digit-char-p c) (char= c #\.))) x)
+       (every (lambda (c) (or (char<= #\0 c #\9) (char= c #\.))) x)
        (char/= (char x 0) #\.)
        (char/= (char x (1- (length x))) #\.)
        (not (search ".." x))
+       ;; One spelling per OID: no leading zero on a multi-digit arc.
+       (loop for i from 0 below (1- (length x))
+             never (and (char= (char x i) #\0)
+                        (or (= i 0) (char= (char x (1- i)) #\.))
+                        (char/= (char x (1+ i)) #\.)))
        (let ((arcs (%oid-arcs x)))
          (and (>= (length arcs) 2)
               (<= (first arcs) 2)

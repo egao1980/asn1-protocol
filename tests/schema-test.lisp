@@ -62,6 +62,24 @@
     (ok (equal (getf back :packed) '(:text "inside")))
     (ok (equalp (encode-asn1 'test-wrapper back) der))))
 
+(deftest node-to-value-counts-per-call
+  (let ((node (decode-der (hex "0403020105"))))
+    (testing "inner elements are counted per call, not over the process"
+      (let ((*max-elements* 5))
+        (ok (every (lambda (v) (eql v 5))
+                   (loop repeat 50
+                         collect (node-to-value '(:octet-string-containing :integer) node))))))
+    (testing "the limit still holds inside one call"
+      (let ((many (decode-der (encode-der
+                               (make-node :octet-string
+                                          (encode-der
+                                           (make-node :sequence
+                                                      (loop repeat 10
+                                                            collect (make-node :null nil)))))))))
+        (ok (signals (let ((*max-elements* 5))
+                       (node-to-value '(:octet-string-containing (:sequence-of :null)) many))
+                     'asn1-limit-exceeded))))))
+
 (deftest set-and-node-to-value
   (let ((der (encode-asn1 'test-set '(:b #(9) :a 1))))
     (ok (string= (to-hex der) "3106020101040109"))

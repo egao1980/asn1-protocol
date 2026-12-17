@@ -30,7 +30,7 @@ ASN.1 decode and encode in pure Common Lisp for [cl-stack](https://github.com/eg
 | OCTET STRING | `(simple-array (unsigned-byte 8) (*))` |
 | NULL | `nil` |
 | OBJECT IDENTIFIER | dotted string; encoders also take a registry keyword |
-| UTF8String, PrintableString, IA5String, VisibleString, NumericString, BMPString, UniversalString | string (charset checked) |
+| UTF8String, PrintableString, IA5String, VisibleString, NumericString, BMPString, UniversalString | string (charset checked in DER and BER: an octet outside it is an `asn1-parse-error`) |
 | T61String | string, read as ISO 8859-1 (as OpenSSL does) |
 | UTCTime, GeneralizedTime | universal time; fractions of a second as a rational |
 | SEQUENCE, SET, tagged, unknown | node with children, or raw content octets |

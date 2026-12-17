@@ -274,7 +274,8 @@
 (defun node-to-value (type node &key (mode :der))
   "Value of NODE read as TYPE (a name or spec)."
   (%check-mode mode)
-  (let ((*mode* mode) (*path* nil))
+  ;; Encapsulated DER (:octet-string-containing ...) counts against this call.
+  (let ((*mode* mode) (*path* nil) (*elements* 0))
     (%decode (%normalize-spec type) node t)))
 
 (defun decode-asn1 (type octets &key (start 0) end (mode :der))
