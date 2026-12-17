@@ -10,6 +10,10 @@
 (defvar *path* nil "Reversed path from the top element (child indices or field names).")
 (defvar *elements* 0)
 
+(defvar *string-segments* nil
+  "True while reading the segments of a BER constructed string: a constructed
+segment keeps its children so %STRING-SEGMENTS can walk them.")
+
 (defun %fail (class offset control &rest args)
   (error class :offset offset :path (reverse *path*)
                :reason (apply #'format nil control args)))
@@ -108,10 +112,10 @@
     out))
 
 (defun %check-charset (type v s e predicate)
+  ;; The character set is part of the type, in BER as in DER.
   (loop for i from s below e
         unless (funcall predicate (aref v i))
-          do (%der-check nil i "octet ~d not allowed in ~(~a~)" (aref v i) type)
-             (return)))
+          do (%fail 'asn1-parse-error i "octet ~d not allowed in ~(~a~)" (aref v i) type)))
 
 (defun %transcode (v s e encoding)
   (handler-case (encoding-protocol:decode (subseq v s e) :encoding encoding)
@@ -403,18 +407,22 @@ Values: children and the position after the contents (after EOC)."
                        (not (member type (list* :bit-string :octet-string +string-types+))))
               (%fail 'asn1-parse-error pos "~(~a~) must be primitive" type))
             (multiple-value-bind (children next)
-                (%read-children v cs (and len (+ cs len)) end (1+ depth))
+                (let ((*string-segments* (and type (not (member type +constructed-types+)))))
+                  (%read-children v cs (and len (+ cs len)) end (1+ depth)))
               (let ((node (%make-node :class class :tag tag :type type :constructed t
                                       :value children :source v :start pos
                                       :content-start cs :end next)))
                 (cond ((eq type :set)
                        (unless (eq *mode* :ber) (%check-set-order v children)))
                       ((and type (not (member type +constructed-types+)))
-                       ;; BER constructed string: keep the joined value, mark primitive.
                        (%der-check nil pos "constructed ~(~a~)" type)
-                       (let ((content (%string-segments type v children)))
-                         (setf (node-value node) (parse-primitive type content 0 (length content))
-                               (node-constructed node) nil))))
+                       ;; A segment of an outer constructed string stays constructed:
+                       ;; the outer %STRING-SEGMENTS walks its children (X.690 8.21.6).
+                       (unless *string-segments*
+                         ;; BER constructed string: keep the joined value, mark primitive.
+                         (let ((content (%string-segments type v children)))
+                           (setf (node-value node) (parse-primitive type content 0 (length content))
+                                 (node-constructed node) nil)))))
                 (values node next))))
           (let ((ce (+ cs len)))
             (when (member type +constructed-types+)
@@ -467,10 +475,9 @@ ASN1-PARSE-ERROR unless ALLOW-TRAILING."
 bundle) as a list. Limits count over the whole input."
   (%with-decode (v octets start end mode)
     (loop with p = start
+          for index of-type fixnum from 0
           while (< p end)
-          collect (let ((*path* (list (length out))))
+          collect (let ((*path* (list index)))
                     (multiple-value-bind (node next) (%read-tlv v p end 0)
                       (setf p next)
-                      node))
-            into out
-          finally (return out))))
+                      node)))))

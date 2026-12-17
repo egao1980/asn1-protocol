@@ -126,7 +126,7 @@
     ((hex-string why) :ids ("long-length" "indefinite" "integer-zero-pad" "integer-ff-pad"
                             "boolean-01" "bit-padding" "utc-no-seconds" "gen-trailing-zero"
                             "gen-comma" "constructed-octets" "length-leading-zero"
-                            "printable-star" "utc-offset")
+                            "utc-offset")
      ("02810105" "long form for a short length")
      ("3080020105 0000" "indefinite length")
      ("02020005" "integer padded with 00")
@@ -138,7 +138,6 @@
      ("18113230323630313032303330343035 2c355a" "comma")
      ("2480 0402 6162 0401 63 0000" "constructed OCTET STRING")
      ("0482 0005 6162636465" "length octets with a leading zero")
-     ("13022a41" "* in PrintableString")
      ("1711 3236 3031 3032 3033 3034 3035 2b30 3130 30" "offset"))
   (declare (ignorable why))
   (ok (signals (dec hex-string) 'asn1-der-violation))
@@ -157,6 +156,38 @@
     (ok (= 2 (length (node-children n))))
     (testing "re-encoding BER yields DER"
       (ok (string= (to-hex (encode-der n)) "300802010530030101ff")))))
+
+(deftest ber-nested-constructed-strings
+  (testing "OCTET STRING, two levels, indefinite"
+    (ok (equalp (dec-value "2480 2480 0401aa 0000 0401bb 0000" :mode :ber) (hex "aabb"))))
+  (testing "OCTET STRING, two levels, definite"
+    (ok (equalp (dec-value "2408 2403 0401aa 0401bb" :mode :ber) (hex "aabb"))))
+  (testing "OCTET STRING, three levels"
+    (ok (equalp (dec-value "2480 2480 2480 0401aa 0000 0000 0401bb 0000" :mode :ber)
+                (hex "aabb"))))
+  (testing "BIT STRING, two levels"
+    (let ((bs (dec-value "2380 2380 030200aa 0000 030204b0 0000" :mode :ber)))
+      (ok (equalp (bit-string-octets bs) (hex "aab0")))
+      (ok (= (bit-string-unused-bits bs) 4))))
+  (testing "UTF8String, two levels"
+    (ok (string= (dec-value "2c80 2c80 0c0161 0000 0c026263 0000" :mode :ber) "abc")))
+  (testing "a nested segment with another tag is refused"
+    (ok (signals (dec "2480 2480 0c0161 0000 0000" :mode :ber) 'asn1-parse-error)))
+  (testing "DER still refuses the constructed form"
+    (ok (signals (dec "2480 2480 0401aa 0000 0000") 'asn1-der-violation))))
+
+(deftest-parametrize restricted-charsets
+    ((hex-string) :ids ("printable-star" "ia5-ff" "numeric-letter" "visible-control")
+     ("13022a41")
+     ("1602ff00")
+     ("120141")
+     ("1a0109"))
+  (ok (signals (dec hex-string) 'asn1-parse-error))
+  (ok (signals (dec hex-string :mode :ber) 'asn1-parse-error))
+  (testing "not a DER violation: CONTINUE does not accept it"
+    (ok (signals (handler-bind ((asn1-der-violation #'continue))
+                   (dec hex-string))
+                 'asn1-parse-error))))
 
 (deftest-parametrize malformed
     ((hex-string class) :ids ("empty" "truncated-length" "truncated-content" "eoc-at-top"
@@ -200,6 +231,19 @@
     (ok (nodep node))
     (ok (= next 2)))
   (ok (= 3 (length (decode-all (hex "0500 020101 0500"))))))
+
+(deftest decode-all-is-linear
+  (let ((v (make-array 400000 :element-type '(unsigned-byte 8))))
+    (loop for i from 0 below 400000 by 2 do (setf (aref v i) 5))
+    (let* ((t0 (get-internal-real-time))
+           (nodes (decode-all v))
+           (seconds (/ (- (get-internal-real-time) t0) internal-time-units-per-second)))
+      (ok (= 200000 (length nodes)))
+      (ok (< seconds 1) (format nil "200,000 NULLs in ~,3f s" seconds))))
+  (testing "the error path names the top-level index"
+    (handler-case (progn (decode-all (hex "0500 0500 0501")) (fail "no error"))
+      (asn1-parse-error (c)
+        (ok (equal (asn1-parse-error-path c) '(2)))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Limits
@@ -265,3 +309,13 @@
   (ng (oid-string-p "1..2"))
   (ng (oid-string-p "1"))
   (ng (oid-string-p "0.40")))
+
+(deftest oid-string-strict
+  (ok (oid-string-p "1.0.3"))
+  (ok (oid-string-p "2.999.0"))
+  (ok (not (oid-string-p (format nil "1.~c.3" (code-char #x0662)))))
+  (ok (not (oid-string-p (format nil "1.2.~c" (code-char #xff13)))))
+  (ok (not (oid-string-p "1.02.3")))
+  (ok (not (oid-string-p "01.2")))
+  (ok (not (oid-string-p "1.2.00")))
+  (ok (signals (encode-der (make-node :oid "1.02.3")) 'asn1-encode-error)))
